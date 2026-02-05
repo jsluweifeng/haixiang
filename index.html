@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HAIXIANG ERP 业务系统</title>
+    <link rel="icon" href="https://r2.erpics.cc/2026/02/aa613b26697aaf4acbb6188f7e688ceb.jpg">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        [v-cloak] { display: none; }
+        .tab-active { background: #4f46e5 !important; color: white !important; }
+        .timeline-item { position: relative; padding-left: 20px; border-left: 2px solid #e5e7eb; padding-bottom: 10px; }
+        .timeline-item::after { content: ''; position: absolute; left: -6px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #d1d5db; }
+        .timeline-active::after { background: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2); }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div id="app" v-cloak>
+        <!-- API配置提示 -->
+        <div v-if="!apiConfigured && !user" class="fixed top-4 left-1/2 transform -translate-x-1/2 bg-amber-50 border border-amber-200 text-amber-800 px-6 py-3 rounded-xl shadow-lg z-50 max-w-2xl">
+            <div class="flex items-start gap-3">
+                <span class="text-2xl">⚠️</span>
+                <div class="flex-1">
+                    <p class="font-bold mb-1">需要配置API地址</p>
+                    <p class="text-sm">请在HTML文件第287行修改 <code class="bg-amber-100 px-2 py-1 rounded">const API = '你的Worker地址'</code></p>
+                    <p class="text-xs mt-1 opacity-75">例如: https://your-worker.workers.dev</p>
+                </div>
+                <button @click="apiConfigured=true" class="text-amber-600 hover:text-amber-800">✕</button>
+            </div>
+        </div>
+
+        <nav v-if="user" class="bg-indigo-700 text-white p-4 sticky top-0 z-50 shadow-md">
+            <div class="max-w-6xl mx-auto flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <img src="https://r2.erpics.cc/2026/02/d59efd8701801044c1e2717ef9c357a4.jpg" class="w-8 h-8 rounded-lg">
+                    <span class="font-black italic">HAIXIANG ERP</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span class="text-xs bg-indigo-800 px-2 py-1 rounded">{{ user.username }} ({{ user.role === 'admin' ? '管理' : '职员' }})</span>
+                    <button @click="logout" class="text-xs opacity-70 underline">退出</button>
+                </div>
+            </div>
+        </nav>
+
+        <div class="max-w-6xl mx-auto p-4 md:p-6">
+            <div v-if="!user" class="max-w-sm mx-auto mt-20 bg-white p-8 rounded-[2rem] shadow-2xl border text-center">
+                <img src="https://r2.erpics.cc/2026/02/d59efd8701801044c1e2717ef9c357a4.jpg" class="w-20 h-20 mx-auto mb-6 rounded-2xl shadow-lg">
+                <h2 class="text-xl font-black mb-8">嗨享集团业务系统</h2>
+                <div class="space-y-4">
+                    <input v-model="loginForm.u" placeholder="账号" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold" @keyup.enter="handleLogin">
+                    <input v-model="loginForm.p" type="password" placeholder="密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold" @keyup.enter="handleLogin">
+                    <button @click="handleLogin" class="w-full bg-indigo-600 text-white p-4 rounded-xl font-black shadow-lg hover:bg-indigo-700">确认登录</button>
+                </div>
+            </div>
+
+            <div v-else-if="user.role === 'admin'" class="space-y-6">
+                <div class="flex gap-2 overflow-x-auto pb-2">
+                    <button v-for="t in ['统计排行','订单审核','人员管理','平台设置','账号设置']" @click="activeTab = t" :class="['px-6 py-2 rounded-full font-bold text-sm border whitespace-nowrap', activeTab === t ? 'tab-active' : 'bg-white text-gray-400']">{{t}}</button>
+                </div>
+
+                <div v-if="activeTab === '统计排行'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="font-black text-gray-700">业绩贡献榜</h3>
+                        <div class="flex gap-2">
+                            <button @click="rankingSort = 'amount'" :class="['px-4 py-1.5 rounded-full text-xs font-bold', rankingSort==='amount'?'bg-indigo-600 text-white':'bg-gray-100 text-gray-500']">按金额</button>
+                            <button @click="rankingSort = 'count'" :class="['px-4 py-1.5 rounded-full text-xs font-bold', rankingSort==='count'?'bg-indigo-600 text-white':'bg-gray-100 text-gray-500']">按订单量</button>
+                        </div>
+                    </div>
+                    <div class="space-y-3">
+                        <div v-for="(r, i) in sortedRankings()" class="flex justify-between items-center p-4 bg-gray-50 rounded-2xl border hover:shadow-md transition cursor-pointer" @click="viewUserOrders(r.id, r.username)">
+                            <div class="flex items-center gap-4">
+                                <span class="w-6 h-6 flex items-center justify-center bg-gray-200 rounded-lg text-xs font-bold">{{i+1}}</span>
+                                <b class="text-gray-700">{{r.username}}</b>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-xs text-gray-400 font-bold">{{r.total_count}}单</div>
+                                <div class="text-indigo-600 font-black text-xl italic">¥{{r.total_amount || 0}}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="rankings.length === 0" class="py-20 text-center text-gray-300 font-bold italic">暂无数据</div>
+                </div>
+
+                <div v-if="activeTab === '订单审核'" class="space-y-4">
+                    <div class="flex gap-2 mb-4 overflow-x-auto pb-2">
+                        <button @click="changeFilter('all')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='all'?'bg-gray-600 text-white':'bg-gray-100 text-gray-500']">全部</button>
+                        <button @click="changeFilter('pending')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='pending'?'bg-blue-600 text-white':'bg-gray-100 text-gray-500']">未入库</button>
+                        <button @click="changeFilter('received')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='received'?'bg-amber-600 text-white':'bg-gray-100 text-gray-500']">已入库</button>
+                        <button @click="changeFilter('shipped')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='shipped'?'bg-purple-600 text-white':'bg-gray-100 text-gray-500']">已出库</button>
+                        <button @click="changeFilter('paid')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='paid'?'bg-cyan-600 text-white':'bg-gray-100 text-gray-500']">已回款</button>
+                        <button @click="changeFilter('settled')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='settled'?'bg-green-600 text-white':'bg-gray-100 text-gray-500']">已结算</button>
+                        <button @click="changeFilter('refunded')" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap', orderFilter==='refunded'?'bg-red-600 text-white':'bg-gray-100 text-gray-500']">已退货</button>
+                    </div>
+                    <div v-for="o in pendingOrders" class="bg-white p-6 rounded-3xl shadow-sm border flex flex-col md:flex-row justify-between gap-4">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-3 mb-2">
+                                <span class="bg-indigo-50 text-indigo-600 text-[10px] font-black px-2 py-0.5 rounded">{{o.platform}}</span>
+                                <b class="text-lg text-gray-800">{{o.product_name}}</b>
+                                <span v-if="o.status==='refunded'" class="bg-red-50 text-red-600 text-[10px] font-black px-2 py-0.5 rounded">已退货</span>
+                            </div>
+                            <p class="text-sm text-gray-500 font-bold">规格：{{o.model}} | 数量：<span class="text-indigo-600">{{o.quantity}}</span></p>
+                            <p class="text-sm text-gray-700 font-black mt-3">报单员：<span class="text-indigo-600 text-lg">{{o.username}}</span></p>
+                            <p class="text-[10px] text-gray-400 font-bold mt-1 uppercase">提交时间：{{formatTime(o.created_at)}}</p>
+                            <p v-if="o.received_at" class="text-[10px] text-amber-600 font-bold uppercase">入库时间：{{formatTime(o.received_at)}}</p>
+                            <p v-if="o.shipped_at" class="text-[10px] text-purple-600 font-bold uppercase">出库时间：{{formatTime(o.shipped_at)}}</p>
+                            <p v-if="o.paid_at" class="text-[10px] text-cyan-600 font-bold uppercase">回款时间：{{formatTime(o.paid_at)}}</p>
+                            <p v-if="o.settled_at" class="text-[10px] text-green-600 font-bold uppercase">结算时间：{{formatTime(o.settled_at)}}</p>
+                            <p v-if="o.refunded_at" class="text-[10px] text-red-600 font-bold uppercase">退货时间：{{formatTime(o.refunded_at)}} {{o.refund_reason?'('+o.refund_reason+')':''}}</p>
+                            <p v-if="o.remark" class="text-xs text-amber-600 bg-amber-50 p-2 rounded-lg mt-2">备注：{{o.remark}}</p>
+                            <p v-if="o.amount" :class="['text-2xl font-black italic mt-2', o.status==='refunded'?'text-red-600 line-through':'text-green-600']">¥{{o.amount}}</p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <!-- 状态1: 未入库 - 可以确认入库或退货 -->
+                            <div v-if="o.status === 'pending' && !o.received_at" class="flex gap-2">
+                                <button @click="confirmReceive(o.id)" class="bg-amber-600 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">确认入库</button>
+                                <button @click="handleRefund(o.id)" class="bg-red-500 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">退货</button>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                            <!-- 状态2: 已入库 - 可以确认出库或退货 -->
+                            <div v-else-if="o.status === 'pending' && o.received_at && !o.shipped_at" class="flex gap-2">
+                                <button @click="confirmShip(o.id)" class="bg-purple-600 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">确认出库</button>
+                                <button @click="handleRefund(o.id)" class="bg-red-500 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">退货</button>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                            <!-- 状态3: 已出库 - 可以确认回款或退货 -->
+                            <div v-else-if="o.status === 'pending' && o.shipped_at && !o.paid_at" class="flex gap-2">
+                                <button @click="confirmPaid(o.id)" class="bg-cyan-600 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">确认回款</button>
+                                <button @click="handleRefund(o.id)" class="bg-red-500 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">退货</button>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                            <!-- 状态4: 已回款 - 可以结算或退货 -->
+                            <div v-else-if="o.status === 'pending' && o.paid_at" class="flex gap-2">
+                                <input :id="'price-'+o.id" type="number" placeholder="金额" class="w-24 p-3 border rounded-xl font-black text-green-600">
+                                <button @click="handleSettle(o.id)" class="bg-green-600 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">核价结算</button>
+                                <button @click="handleRefund(o.id)" class="bg-red-500 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">退货</button>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                            <!-- 状态5: 已结算 - 可以退货 -->
+                            <div v-else-if="o.status === 'settled'" class="flex gap-2">
+                                <span class="text-green-600 font-black text-sm">✓ 已结算</span>
+                                <button @click="handleRefund(o.id)" class="bg-red-500 text-white px-6 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">退货</button>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                            <!-- 状态6: 已退货 -->
+                            <div v-else-if="o.status === 'refunded'" class="flex gap-2 items-center">
+                                <span class="text-red-500 font-black text-sm">✗ 已退货</span>
+                                <button @click="deleteOrder(o.id)" class="bg-gray-400 text-white px-4 py-3 rounded-xl font-black shadow-lg whitespace-nowrap">删除</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="pendingOrders.length === 0" class="py-20 text-center text-gray-300 font-bold italic">当前没有订单记录</div>
+                </div>
+
+                <div v-if="activeTab === '人员管理'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mb-6">
+                        <input v-model="userForm.u" placeholder="职员账号" class="p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="userForm.p" placeholder="登录密码" class="p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <button @click="addUser" class="bg-indigo-600 text-white rounded-xl font-black">创建职员账号</button>
+                    </div>
+                    <div v-for="u in usersList" class="flex justify-between p-4 border-b last:border-0 items-center">
+                        <span><b class="text-gray-700">{{u.username}}</b> <small class="text-gray-400 ml-4 italic">密码: ********</small></span>
+                        <div class="flex gap-2">
+                            <button @click="resetUserPassword(u.id, u.username)" class="text-xs bg-amber-500 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-amber-600">重置密码</button>
+                            <button @click="delUser(u.id)" class="text-xs bg-red-500 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-red-600">删除</button>
+                        </div>
+                    </div>
+                    <div v-if="usersList.length === 0" class="py-10 text-center text-gray-300 font-bold italic">暂无职员</div>
+                </div>
+
+                <div v-if="activeTab === '平台设置'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <div class="flex gap-2 mb-4">
+                        <input v-model="pName" placeholder="平台名称" class="flex-1 p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <button @click="addPlatform" class="bg-indigo-600 text-white px-8 rounded-xl font-black">添加平台</button>
+                    </div>
+                    <div v-for="p in platforms" class="flex justify-between p-4 border-b last:border-0 items-center">
+                        <b class="text-gray-700">{{p.name}}</b>
+                        <button @click="delPlatform(p.id)" class="text-xs bg-red-500 text-white px-4 py-1.5 rounded-lg font-bold">删除</button>
+                    </div>
+                    <div v-if="platforms.length === 0" class="py-10 text-center text-gray-300 font-bold italic">暂无平台</div>
+                </div>
+
+                <div v-if="activeTab === '账号设置'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <h3 class="font-black text-gray-700 mb-4">修改密码</h3>
+                    <div class="space-y-3 max-w-md">
+                        <input v-model="pwdForm.old" type="password" placeholder="原密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="pwdForm.new" type="password" placeholder="新密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="pwdForm.confirm" type="password" placeholder="确认新密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <button @click="changePassword" class="w-full bg-indigo-600 text-white p-4 rounded-xl font-black shadow-lg hover:bg-indigo-700">确认修改</button>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="user.role === 'reporter'" class="space-y-6">
+                <div class="flex gap-2 overflow-x-auto pb-2">
+                    <button v-for="t in ['报单录入','我的记录','账号设置']" @click="activeTab = t" :class="['px-6 py-2 rounded-full font-bold text-sm border whitespace-nowrap', activeTab === t ? 'tab-active' : 'bg-white text-gray-400']">{{t}}</button>
+                </div>
+
+                <div v-if="activeTab === '报单录入'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <form @submit.prevent="doSubmit" class="space-y-4">
+                        <input v-model="form.product" required placeholder="产品名称" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="form.model" required placeholder="规格型号" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <select v-model="form.platform" required class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                            <option value="" disabled>选择平台</option>
+                            <option v-for="p in platforms" :value="p.name">{{p.name}}</option>
+                        </select>
+                        <input v-model.number="form.quantity" type="number" min="1" placeholder="数量" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <textarea v-model="form.remark" placeholder="备注（选填）" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold min-h-[100px]"></textarea>
+                        <button type="submit" :disabled="loading" class="w-full bg-indigo-600 text-white p-4 rounded-xl font-black shadow-lg hover:bg-indigo-700 disabled:opacity-50">
+                            {{loading ? '提交中...' : '提交报单'}}
+                        </button>
+                    </form>
+                </div>
+
+                <div v-if="activeTab === '我的记录'" class="space-y-4">
+                    <div v-for="o in history" class="bg-white p-6 rounded-3xl shadow-sm border">
+                        <div class="flex items-center gap-3 mb-2">
+                            <span class="bg-indigo-50 text-indigo-600 text-[10px] font-black px-2 py-0.5 rounded">{{o.platform}}</span>
+                            <b class="text-lg text-gray-800">{{o.product_name}}</b>
+                            <span v-if="o.status==='refunded'" class="bg-red-50 text-red-600 text-[10px] font-black px-2 py-0.5 rounded">已退货</span>
+                        </div>
+                        <p class="text-sm text-gray-500 font-bold">规格：{{o.model}} | 数量：<span class="text-indigo-600">{{o.quantity}}</span></p>
+                        <p class="text-[10px] text-gray-400 font-bold mt-1 uppercase">{{formatTime(o.created_at)}}</p>
+                        <p v-if="o.received_at" class="text-[10px] text-amber-600 font-bold uppercase">已入库：{{formatTime(o.received_at)}}</p>
+                        <p v-if="o.settled_at" class="text-[10px] text-green-600 font-bold uppercase">已结算：{{formatTime(o.settled_at)}}</p>
+                        <p v-if="o.refunded_at" class="text-[10px] text-red-600 font-bold uppercase">已退货：{{formatTime(o.refunded_at)}}</p>
+                        <p v-if="o.remark" class="text-xs text-amber-600 bg-amber-50 p-2 rounded-lg mt-2">{{o.remark}}</p>
+                        <p v-if="o.amount" :class="['text-2xl font-black italic mt-2', o.status==='refunded'?'text-red-600 line-through':'text-green-600']">¥{{o.amount}}</p>
+                        <div class="flex gap-3 mt-4">
+                            <div v-if="!o.received_at" class="text-xs bg-gray-100 text-gray-500 px-3 py-1.5 rounded-lg font-bold inline-block">⏳ 待入库</div>
+                            <div v-else-if="!o.settled_at && o.status!=='refunded'" class="text-xs bg-amber-100 text-amber-600 px-3 py-1.5 rounded-lg font-bold inline-block">⏳ 待结算</div>
+                            <div v-else-if="o.status==='settled'" class="text-xs bg-green-100 text-green-600 px-3 py-1.5 rounded-lg font-bold inline-block">✓ 已完成</div>
+                            <div v-else-if="o.status==='refunded'" class="text-xs bg-red-100 text-red-600 px-3 py-1.5 rounded-lg font-bold inline-block">✗ 已退货</div>
+                        </div>
+                    </div>
+                    <div v-if="history.length === 0" class="py-20 text-center text-gray-300 font-bold italic">暂无报单记录</div>
+                </div>
+
+                <div v-if="activeTab === '账号设置'" class="bg-white p-6 rounded-3xl shadow-sm border">
+                    <h3 class="font-black text-gray-700 mb-4">修改密码</h3>
+                    <div class="space-y-3 max-w-md">
+                        <input v-model="pwdForm.old" type="password" placeholder="原密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="pwdForm.new" type="password" placeholder="新密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <input v-model="pwdForm.confirm" type="password" placeholder="确认新密码" class="w-full p-4 bg-gray-50 rounded-xl border outline-none font-bold">
+                        <button @click="changePassword" class="w-full bg-indigo-600 text-white p-4 rounded-xl font-black shadow-lg hover:bg-indigo-700">确认修改</button>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="detailUser" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" @click.self="closeDetail">
+                <div class="bg-white rounded-3xl p-6 max-w-2xl w-full max-h-[80vh] overflow-y-auto">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="font-black text-gray-700">{{detailUser}} 的订单明细</h3>
+                        <button @click="closeDetail" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+                    </div>
+                    <div class="space-y-3">
+                        <div v-for="o in detailOrders" class="p-4 bg-gray-50 rounded-2xl border">
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="bg-indigo-50 text-indigo-600 text-[10px] font-black px-2 py-0.5 rounded">{{o.platform}}</span>
+                                <b class="text-gray-800">{{o.product_name}}</b>
+                                <span v-if="o.status==='refunded'" class="bg-red-50 text-red-600 text-[10px] font-black px-2 py-0.5 rounded">已退货</span>
+                            </div>
+                            <p class="text-xs text-gray-500 font-bold">{{o.model}} × {{o.quantity}}</p>
+                            <p class="text-[10px] text-gray-400 mt-1">{{formatTime(o.created_at)}}</p>
+                            <p v-if="o.amount" :class="['text-lg font-black mt-2', o.status==='refunded'?'text-red-600 line-through':'text-green-600']">¥{{o.amount}}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+        
+        // ⚠️ 重要：请将下面的URL替换为你的Cloudflare Worker实际地址
+        const API = 'https://haixiangerp.jsluweifeng.workers.dev'; // 👈 请修改这里！
+        
+        createApp({
+            setup() {
+                const user = ref(null);
+                const activeTab = ref('统计排行');
+                const loading = ref(false);
+                const sync = ref(false);
+                const apiConfigured = ref(API !== 'https://cloudflare-worker-url-here');
+                const loginForm = ref({ u: '', p: '' });
+                const form = ref({ product: '', model: '', platform: '', remark: '', quantity: 1 });
+                const userForm = ref({ u: '', p: '' });
+                const pName = ref('');
+                const pwdForm = ref({ old: '', new: '', confirm: '' });
+                const platforms = ref([]);
+                const rankings = ref([]);
+                const usersList = ref([]);
+                const history = ref([]);
+                const pendingOrders = ref([]);
+                const orderFilter = ref('all');
+                const rankingSort = ref('amount');
+                const detailUser = ref(null);
+                const detailOrders = ref([]);
+
+                const formatTime = (t) => t ? t.replace('T', ' ').substring(0, 16) : '';
+                
+                const sortedRankings = () => {
+                    const sorted = [...rankings.value];
+                    if (rankingSort.value === 'amount') {
+                        return sorted.sort((a, b) => (b.total_amount || 0) - (a.total_amount || 0));
+                    } else {
+                        return sorted.sort((a, b) => b.total_count - a.total_count);
+                    }
+                };
+
+                const viewUserOrders = async (userId, username) => {
+                    detailUser.value = username;
+                    try {
+                        const r = await fetch(`${API}/api/admin/user-orders/${userId}`);
+                        detailOrders.value = await r.json();
+                    } catch (e) {
+                        console.error('加载订单失败:', e);
+                    }
+                };
+
+                const closeDetail = () => {
+                    detailUser.value = null;
+                    detailOrders.value = [];
+                };
+
+                const changeFilter = async (filter) => {
+                    orderFilter.value = filter;
+                    await loadData();
+                };
+
+                const loadData = async () => {
+                    sync.value = true;
+                    try {
+                        const p = await fetch(`${API}/api/platforms`).then(r => r.json());
+                        platforms.value = p;
+                        if (user.value?.role === 'admin') {
+                            const r = await fetch(`${API}/api/admin/overview`).then(r => r.json());
+                            rankings.value = r;
+                            const u = await fetch(`${API}/api/admin/users`).then(r => r.json());
+                            usersList.value = u;
+                            const orders = await fetch(`${API}/api/admin/orders?filter=${orderFilter.value}`).then(r => r.json());
+                            pendingOrders.value = orders;
+                        } else if (user.value?.role === 'reporter') {
+                            const h = await fetch(`${API}/api/my-orders/${user.value.id}`).then(r => r.json());
+                            history.value = h;
+                            if (activeTab.value === '统计排行') activeTab.value = '报单录入';
+                        }
+                    } catch (e) {
+                        console.error('加载数据失败:', e);
+                    } finally {
+                        sync.value = false;
+                    }
+                };
+
+                const handleLogin = async () => {
+                    try {
+                        const r = await fetch(`${API}/api/login`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({username: loginForm.value.u, password: loginForm.value.p})
+                        });
+                        if (r.ok) {
+                            user.value = await r.json();
+                            localStorage.setItem('user', JSON.stringify(user.value));
+                            await loadData();
+                        } else {
+                            alert('登录失败：账号或密码错误');
+                        }
+                    } catch (e) {
+                        console.error('登录失败:', e);
+                        alert('登录失败：无法连接到服务器，请检查API地址配置');
+                    }
+                };
+
+                const doSubmit = async () => {
+                    if (!form.value.product || !form.value.model || !form.value.platform) {
+                        return alert('请填写完整信息');
+                    }
+                    loading.value = true;
+                    try {
+                        const r = await fetch(`${API}/api/report`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                reporter_id: user.value.id,
+                                product_name: form.value.product,
+                                model: form.value.model,
+                                platform: form.value.platform,
+                                remark: form.value.remark,
+                                quantity: form.value.quantity
+                            })
+                        });
+                        if(r.ok) {
+                            form.value.product = ''; 
+                            form.value.model = ''; 
+                            form.value.remark = ''; 
+                            form.value.quantity = 1;
+                            await loadData();
+                            alert('报单提交成功！');
+                        } else { 
+                            const error = await r.json();
+                            alert('提交失败：' + (error.error || '未知错误')); 
+                        }
+                    } catch(e) { 
+                        console.error('网络异常:', e);
+                        alert('网络异常：' + e.message); 
+                    } finally { 
+                        loading.value = false; 
+                    }
+                };
+
+                const confirmReceive = async (id) => {
+                    if (!confirm('确认该订单已入库？')) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/confirm-receive`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({order_id: id})
+                        });
+                        if (res.ok) {
+                            await loadData();
+                            alert('入库确认成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('操作失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('入库失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const confirmShip = async (id) => {
+                    if (!confirm('确认该订单已出库？')) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/confirm-ship`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({order_id: id})
+                        });
+                        if (res.ok) {
+                            await loadData();
+                            alert('出库确认成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('操作失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('出库失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const confirmPaid = async (id) => {
+                    if (!confirm('确认该订单已回款？')) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/confirm-paid`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({order_id: id})
+                        });
+                        if (res.ok) {
+                            await loadData();
+                            alert('回款确认成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('操作失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('回款失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const handleSettle = async (id) => {
+                    const amt = document.getElementById('price-'+id).value;
+                    if(!amt || amt <= 0) return alert('请输入有效金额');
+                    if (!confirm(`确认以 ¥${amt} 结算该订单？`)) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/settle`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({order_id: id, amount: amt})
+                        });
+                        if (res.ok) {
+                            await loadData();
+                            alert('结算成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('操作失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('结算失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const handleRefund = async (id) => {
+                    const reason = prompt('请输入退货原因（可选）：');
+                    if (reason === null) return;
+                    if (!confirm('确认要将此订单标记为退货吗？')) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/refund`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({ order_id: id, refund_reason: reason })
+                        });
+                        if (res.ok) {
+                            const result = await res.json();
+                            await loadData();
+                            alert(result.message || '已标记为退货');
+                        } else {
+                            const error = await res.json();
+                            alert('退货失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('退货失败:', e);
+                        alert('退货失败：' + e.message);
+                    }
+                };
+
+                const deleteOrder = async (id) => {
+                    if (!confirm('确认要删除此订单吗？此操作不可恢复！')) return;
+                    try {
+                        const res = await fetch(`${API}/api/admin/orders/${id}`, {
+                            method: 'DELETE',
+                            headers: {'Content-Type': 'application/json'}
+                        });
+                        if (res.ok) {
+                            await loadData();
+                            alert('订单已删除');
+                        } else {
+                            const error = await res.json();
+                            alert('删除失败：' + (error.error || '未知错误'));
+                        }
+                    } catch (e) {
+                        console.error('删除失败:', e);
+                        alert('删除失败：' + e.message);
+                    }
+                };
+
+                const addUser = async () => {
+                    if (!userForm.value.u || !userForm.value.p) {
+                        return alert('请输入账号和密码');
+                    }
+                    if (userForm.value.p.length < 4) {
+                        return alert('密码至少4位');
+                    }
+                    try {
+                        const res = await fetch(`${API}/api/admin/users`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({username: userForm.value.u, password: userForm.value.p})
+                        });
+                        if (res.ok) {
+                            userForm.value = {u:'', p:''}; 
+                            await loadData();
+                            alert('职员创建成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('创建失败：' + (error.error || '该账号可能已存在'));
+                        }
+                    } catch (e) {
+                        console.error('创建失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const delUser = async (id) => { 
+                    if(confirm('确定删除该人员？所有相关订单数据也将无法关联！')) { 
+                        try {
+                            const res = await fetch(`${API}/api/admin/users`, {
+                                method: 'DELETE',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({id})
+                            });
+                            if (res.ok) {
+                                await loadData();
+                                alert('删除成功！');
+                            } else {
+                                const error = await res.json();
+                                alert('删除失败：' + (error.error || '未知错误'));
+                            }
+                        } catch (e) {
+                            console.error('删除失败:', e);
+                            alert('操作失败：' + e.message);
+                        }
+                    } 
+                };
+
+                const resetUserPassword = async (userId, username) => {
+                    const newPassword = prompt(`请输入 ${username} 的新密码：`);
+                    if (!newPassword) return;
+                    if (newPassword.length < 4) {
+                        return alert('密码至少4位');
+                    }
+                    if (!confirm(`确认将 ${username} 的密码重置为：${newPassword}？`)) return;
+                    
+                    try {
+                        const res = await fetch(`${API}/api/admin/reset-password`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                user_id: userId,
+                                new_password: newPassword
+                            })
+                        });
+                        if (res.ok) {
+                            alert('密码重置成功');
+                            loadData();
+                        } else {
+                            const err = await res.json();
+                            alert(err.error || '重置失败');
+                        }
+                    } catch (e) {
+                        alert('网络错误');
+                    }
+                };
+
+                const addPlatform = async () => { 
+                    if (!pName.value) return alert('请输入平台名称');
+                    try {
+                        const res = await fetch(`${API}/api/platforms`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({name: pName.value})
+                        });
+                        if (res.ok) {
+                            pName.value = ''; 
+                            await loadData();
+                            alert('平台添加成功！');
+                        } else {
+                            const error = await res.json();
+                            alert('添加失败：' + (error.error || '该平台可能已存在'));
+                        }
+                    } catch (e) {
+                        console.error('添加失败:', e);
+                        alert('操作失败：' + e.message);
+                    }
+                };
+
+                const delPlatform = async (id) => { 
+                    if(confirm('确定删除该平台？')) {
+                        try {
+                            const res = await fetch(`${API}/api/platforms`, {
+                                method: 'DELETE',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({id})
+                            });
+                            if (res.ok) {
+                                await loadData();
+                                alert('删除成功！');
+                            } else {
+                                const error = await res.json();
+                                alert('删除失败：' + (error.error || '未知错误'));
+                            }
+                        } catch (e) {
+                            console.error('删除失败:', e);
+                            alert('操作失败：' + e.message);
+                        }
+                    }
+                };
+
+                const changePassword = async () => {
+                    if (!pwdForm.value.old || !pwdForm.value.new || !pwdForm.value.confirm) {
+                        return alert('请填写完整的密码信息');
+                    }
+                    if (pwdForm.value.new !== pwdForm.value.confirm) {
+                        return alert('两次输入的新密码不一致');
+                    }
+                    if (pwdForm.value.new.length < 4) {
+                        return alert('新密码至少4位');
+                    }
+                    try {
+                        const res = await fetch(`${API}/api/change-password`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                user_id: user.value.id,
+                                old_password: pwdForm.value.old,
+                                new_password: pwdForm.value.new
+                            })
+                        });
+                        if (res.ok) {
+                            alert('密码修改成功，请重新登录');
+                            logout();
+                        } else {
+                            const err = await res.json();
+                            alert(err.error || '修改失败');
+                        }
+                    } catch (e) {
+                        alert('网络错误');
+                    }
+                };
+
+                const logout = () => { 
+                    localStorage.clear(); 
+                    location.reload(); 
+                };
+
+                onMounted(() => {
+                    const saved = localStorage.getItem('user');
+                    if (saved) {
+                        user.value = JSON.parse(saved);
+                        loadData();
+                    }
+                });
+
+                return {
+                    user, activeTab, loading, sync, apiConfigured, loginForm, form, userForm, pName, pwdForm,
+                    platforms, rankings, usersList, history, pendingOrders,
+                    orderFilter, rankingSort, detailUser, detailOrders,
+                    handleLogin, doSubmit, confirmReceive, confirmShip, confirmPaid, handleSettle, addUser, delUser, 
+                    resetUserPassword, addPlatform, delPlatform, logout, formatTime,
+                    sortedRankings, viewUserOrders, closeDetail, changeFilter, changePassword, handleRefund, deleteOrder
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
